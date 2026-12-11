@@ -9,6 +9,62 @@ const BASE = "/api/v1";
 // mensagem de interface — o campo de status mostraria as próprias tags.
 const MAX_TEXT_ERROR = 200;
 
+// Identidade deste navegador. Fica no localStorage porque cada perfil de
+// navegador é um aparelho diferente — é assim que a central separa o uso.
+const DEVICE_KEY = "vbtyper.device";
+
+function platformName() {
+  const ua = navigator.userAgent || "";
+  if (/Android/i.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  if (/Windows/i.test(ua)) return "windows";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "macos";
+  if (/Linux/i.test(ua)) return "linux";
+  return "web";
+}
+
+function browserName() {
+  const ua = navigator.userAgent || "";
+  const browser = /Firefox\//.test(ua)
+    ? "Firefox"
+    : /Edg\//.test(ua)
+      ? "Edge"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : "Navegador";
+  // Cabeçalho HTTP é ASCII: nada de "·" nem acentos aqui.
+  return `${browser} ${platformName()}`;
+}
+
+export function deviceIdentity() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || "null");
+  } catch {
+    saved = null;
+  }
+  if (!saved || !saved.id) {
+    saved = { id: crypto.randomUUID(), name: browserName(), platform: platformName() };
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(saved));
+    } catch {
+      // Sem localStorage (modo privado): a origem vale só nesta sessão.
+    }
+  }
+  return saved;
+}
+
+function deviceHeaders() {
+  const identity = deviceIdentity();
+  return {
+    "X-Device-Id": identity.id,
+    "X-Device-Name": identity.name,
+    "X-Device-Platform": identity.platform,
+  };
+}
+
 function errorMessage(payload, status) {
   const detail = payload && typeof payload === "object" ? payload.error?.message : undefined;
   if (detail) return detail;
@@ -20,7 +76,11 @@ function errorMessage(payload, status) {
 }
 
 async function request(path, { method = "GET", body, headers = {} } = {}) {
-  const options = { method, credentials: "same-origin", headers: { ...headers } };
+  const options = {
+    method,
+    credentials: "same-origin",
+    headers: { ...deviceHeaders(), ...headers },
+  };
   if (body instanceof FormData) {
     options.body = body;
   } else if (body !== undefined) {
@@ -100,4 +160,9 @@ export const api = {
   deleteTranscription: (id) => request(`/transcriptions/${id}`, { method: "DELETE" }),
 
   stats: (params = {}) => request(`/stats${query(params)}`),
+
+  listDevices: () => request("/devices"),
+  renameDevice: (id, name) =>
+    request(`/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: { name } }),
+  forgetDevice: (id) => request(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

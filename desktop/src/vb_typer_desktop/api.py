@@ -8,6 +8,9 @@ from pathlib import Path
 
 import httpx
 
+from vb_typer_desktop import __version__
+from vb_typer_desktop.device import DeviceIdentity, load_device
+
 DEFAULT_BASE_URL = "http://127.0.0.1:8765"
 TOKEN_ENV_VAR = "VB_TYPER_API_TOKEN"
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "canceled"})
@@ -110,9 +113,13 @@ class ApiClient:
         token: str | None = None,
         timeout: float = 30.0,
         client: httpx.Client | None = None,
+        device: DeviceIdentity | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._token = load_token() if token is None else token
+        # Sem `device` explícito vale o arquivo do aparelho, se existir: ler é
+        # seguro em teste (nenhum arquivo é criado aqui).
+        self._device = device if device is not None else load_device()
         self._client = client or httpx.Client(timeout=timeout)
 
     @property
@@ -125,7 +132,11 @@ class ApiClient:
     def _headers(self) -> dict[str, str]:
         if not self._token:
             return {}
-        return {"Authorization": f"Bearer {self._token}"}
+        headers = {"Authorization": f"Bearer {self._token}"}
+        if self._device is not None:
+            headers.update(self._device.headers())
+            headers["X-Client-Version"] = __version__
+        return headers
 
     def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
         url = f"{self.base_url}{path}"

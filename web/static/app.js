@@ -57,6 +57,8 @@ const state = {
   historyOffset: 0,
   historyTotal: 0,
   search: "",
+  deviceFilter: "",
+  devices: [],
   period: { days: 7, granularity: "day" },
   metric: "words",
   series: [],
@@ -1200,6 +1202,158 @@ async function loadAbout() {
   }
 }
 
+// --- aparelhos --------------------------------------------------------------
+
+let devicesTimer = null;
+let devicesSignature = "";
+
+function deviceLabel(device) {
+  return device.name || device.id.slice(0, 12);
+}
+
+function startDevicePolling() {
+  if (devicesTimer) return;
+  devicesTimer = window.setInterval(() => {
+    if (!document.hidden) loadDevices();
+  }, 5000);
+}
+
+function stopDevicePolling() {
+  if (!devicesTimer) return;
+  window.clearInterval(devicesTimer);
+  devicesTimer = null;
+}
+
+async function loadDevices() {
+  try {
+    const page = await api.listDevices();
+    renderDevices(page);
+  } catch (error) {
+    $("devices-count").textContent = "—";
+    throw error;
+  }
+}
+
+function renderDevices(page) {
+  state.devices = page.items;
+  $("devices-count").textContent = page.total
+    ? `${number.format(page.total)} aparelho${page.total > 1 ? "s" : ""} · ` +
+      `${number.format(page.online)} conectado${page.online === 1 ? "" : "s"} agora`
+    : "nenhum aparelho registrado ainda";
+
+  const list = $("devices-list");
+  list.replaceChildren();
+  if (!page.items.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted small";
+    empty.textContent = "Assim que um cliente falar com a API, ele aparece aqui.";
+    list.append(empty);
+  } else {
+    for (const item of page.items) list.append(deviceRow(item));
+  }
+
+  // A lista de filtros só é reconstruída quando muda de verdade: o poll de 5 s
+  // não pode roubar a seleção nem o foco de quem está usando a tela.
+  const signature = page.items.map((item) => `${item.id}:${item.name}`).join("|");
+  if (signature !== devicesSignature) {
+    devicesSignature = signature;
+    fillDeviceFilter(page.items);
+  }
+}
+
+function deviceRow(item) {
+  const row = document.createElement("div");
+  row.className = "device-row";
+
+  const head = document.createElement("div");
+  head.className = "device-head";
+  const dot = document.createElement("span");
+  dot.className = item.online ? "device-dot online" : "device-dot";
+  dot.title = item.online ? "conectado agora" : "sem contato recente";
+  const name = document.createElement("input");
+  name.className = "device-name";
+  name.value = item.name;
+  name.maxLength = 80;
+  name.setAttribute("aria-label", "Nome do aparelho");
+  head.append(dot, name);
+
+  const actions = document.createElement("div");
+  actions.className = "device-actions";
+  const save = document.createElement("button");
+  save.className = "ghost";
+  save.textContent = "Salvar";
+  save.disabled = true;
+  const refreshSave = () => {
+    save.disabled = !name.value.trim() || name.value.trim() === item.name;
+  };
+  name.addEventListener("input", refreshSave);
+  name.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !save.disabled) save.click();
+  });
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      await api.renameDevice(item.id, name.value.trim());
+      setStatus("Nome do aparelho atualizado.", "ok");
+      await loadDevices();
+      state.loaded.delete("history");
+    } catch (error) {
+      setStatus(error.message, "error");
+    }
+  });
+
+  const forget = document.createElement("button");
+  forget.className = "ghost";
+  forget.textContent = "Esquecer";
+  forget.addEventListener("click", async () => {
+    const ok = window.confirm(
+      `Esquecer "${deviceLabel(item)}"? O histórico continua registrado; o aparelho só sai da lista.`
+    );
+    if (!ok) return;
+    try {
+      await api.forgetDevice(item.id);
+      setStatus("Aparelho removido da lista.", "ok");
+      await loadDevices();
+    } catch (error) {
+      setStatus(error.message, "error");
+    }
+  });
+  actions.append(save, forget);
+
+  const meta = document.createElement("p");
+  meta.className = "muted small device-meta";
+  meta.textContent = [
+    item.platform || "plataforma desconhecida",
+    item.client_version ? `v${item.client_version}` : "",
+    item.online ? "conectado agora" : `visto ${shortStamp(item.last_seen)}`,
+    `${number.format(item.dictations)} ditados`,
+    humanSeconds(item.seconds),
+    formatCost(item.cost_usd),
+    item.prompt_tokens || item.completion_tokens
+      ? `${number.format(item.prompt_tokens + item.completion_tokens)} tokens`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  row.append(head, actions, meta);
+  return row;
+}
+
+function fillDeviceFilter(devices) {
+  const select = $("device-filter");
+  const current = state.deviceFilter;
+  select.replaceChildren();
+  select.add(new Option("Todos os aparelhos", ""));
+  for (const item of devices) select.add(new Option(deviceLabel(item), item.id));
+  select.add(new Option("Sem origem (anteriores aos aparelhos)", "none"));
+  select.value = current;
+  if (select.value !== current) {
+    select.value = "";
+    state.deviceFilter = "";
+  }
+}
+
 // --- histórico --------------------------------------------------------------
 
 function cell(className = "") {
@@ -1214,6 +1368,12 @@ function historyRow(item) {
   const when = cell("when");
   when.textContent = shortStamp(item.created_at);
   row.append(when);
+
+  const device = cell("device-cell");
+  device.textContent = item.device_name || (item.device_id ? item.device_id.slice(0, 12) : "—");
+  device.dataset.label = "aparelho";
+  if (item.device_id) device.title = item.device_id;
+  row.append(device);
 
   const audio = cell("num");
   audio.textContent = item.duration_s ? humanSeconds(item.duration_s) : "—";
@@ -1436,6 +1596,7 @@ async function loadHistory(reset = false) {
     limit: HISTORY_PAGE,
     offset: state.historyOffset,
     q: state.search || undefined,
+    device: state.deviceFilter || undefined,
   });
   state.historyTotal = page.total;
   const body = $("history-body");
@@ -1698,11 +1859,21 @@ function selectView(name) {
   const loaders = { history: loadHistoryTab, activity: loadActivityTab, settings: loadSettingsTab };
   const loader = loaders[view];
   if (loader) loader();
+
+  // A lista de aparelhos só é consultada com a aba de configurações aberta.
+  if (view === "settings") {
+    startDevicePolling();
+    loadDevices().catch((error) => setStatus(error.message, "error"));
+  } else {
+    stopDevicePolling();
+  }
 }
 
 function loadHistoryTab() {
   if (state.loaded.has("history")) return;
   state.loaded.add("history");
+  // O filtro por aparelho precisa das opções mesmo sem passar por Configurações.
+  loadDevices().catch(() => {});
   loadHistorySummary().catch(() => {});
   loadHistory(true).catch((error) => setStatus(error.message, "error"));
 }
@@ -1912,18 +2083,34 @@ function bindEvents() {
     if (state.theme === "auto") applyTheme("auto", { persist: false });
   });
 
+  // O CSV segue o mesmo recorte da lista: busca e aparelho.
+  function updateCsvLinks() {
+    const params = new URLSearchParams();
+    if (state.search) params.set("q", state.search);
+    if (state.deviceFilter) params.set("device", state.deviceFilter);
+    const filtered = params.toString();
+    $("export-csv-filtered").hidden = !filtered;
+    $("export-csv-filtered").href = `/api/v1/transcriptions/export.csv${
+      filtered ? `?${filtered}` : ""
+    }`;
+  }
+
   let searchTimer = null;
   $("search").addEventListener("input", () => {
     if (searchTimer) window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       state.search = $("search").value.trim();
-      const filtered = `/api/v1/transcriptions/export.csv${
-        state.search ? `?q=${encodeURIComponent(state.search)}` : ""
-      }`;
-      $("export-csv-filtered").hidden = !state.search;
-      $("export-csv-filtered").href = filtered;
+      updateCsvLinks();
       loadHistory(true).catch((error) => setStatus(error.message, "error"));
     }, 300);
+  });
+  $("device-filter").addEventListener("change", () => {
+    state.deviceFilter = $("device-filter").value;
+    updateCsvLinks();
+    loadHistory(true).catch((error) => setStatus(error.message, "error"));
+  });
+  $("devices-refresh").addEventListener("click", () => {
+    loadDevices().catch((error) => setStatus(error.message, "error"));
   });
   $("history-more").addEventListener("click", () =>
     loadHistory(false).catch((error) => setStatus(error.message, "error"))

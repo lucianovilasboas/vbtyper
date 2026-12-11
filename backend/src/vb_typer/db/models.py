@@ -37,6 +37,10 @@ class Transcription(Base):
     delivery: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
     tools: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
+    # De onde veio o ditado (aparelho). Nulo nos registros anteriores aos
+    # dispositivos e nos importados: origem desconhecida, nunca inventada.
+    device_id: Mapped[str | None] = mapped_column(String(64), index=True)
+
     # Rastreabilidade da importação do app 1.x (idempotência).
     legacy_source: Mapped[str | None] = mapped_column(String(255))
     legacy_id: Mapped[int | None] = mapped_column(Integer)
@@ -63,6 +67,8 @@ class Job(Base):
     language: Mapped[str] = mapped_column(String(16), nullable=False)
     mode: Mapped[str] = mapped_column(String(16), nullable=False, default="literal")
     profile: Mapped[str] = mapped_column(String(40), nullable=False, default="literal")
+    # Aparelho que enviou o áudio (mesmo valor que vai para a transcrição).
+    device_id: Mapped[str | None] = mapped_column(String(64), index=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     content_type: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -110,6 +116,25 @@ class Profile(Base):
     seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Ordem dos padrões na lista; os personalizados usam 0 e caem no nome.
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[str] = mapped_column(String(19), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(19), nullable=False)
+
+
+class Device(Base):
+    """Aparelho que usa a API. O ``id`` vem do cliente (uuid) e é o mesmo de
+    todas as requisições dele; sem ele, o ditado fica sem origem."""
+
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Nome editável na interface ("mint-xps", "Chrome · Linux").
+    name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    platform: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    client_version: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    first_seen: Mapped[str] = mapped_column(String(19), nullable=False)
+    last_seen: Mapped[str] = mapped_column(String(19), nullable=False, index=True)
+    # Arquivar esconde da lista sem perder a origem do histórico.
+    archived_at: Mapped[str | None] = mapped_column(String(19))
     created_at: Mapped[str] = mapped_column(String(19), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(19), nullable=False)
 

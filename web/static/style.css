@@ -225,6 +225,7 @@ h1, h2 { margin: 0; font-size: 1rem; font-weight: 650; letter-spacing: -0.01em; 
 .history-table td { padding: 11px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .history-table tr:last-child td { border-bottom: 0; }
 .history-table .when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.history-table .device-cell { white-space: nowrap; color: var(--muted); font-size: 0.84rem; }
 .history-table .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .history-table .text-cell { max-width: 1px; }  /* deixa a célula do texto absorver a sobra */
 .history-table .text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -324,6 +325,21 @@ select.key { padding: 3px 6px; color: var(--ink); }
 .quick-select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 
 /* --------------------------------------------------------------- perfis */
+
+.devices-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.device-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.device-row:last-child { border-bottom: 0; }
+.device-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.device-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
+.device-dot.online { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
+.device-name { border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 4px 8px; color: var(--ink); font: inherit; font-weight: 600; min-width: 0; width: 100%; }
+.device-name:hover { border-color: var(--line); }
+.device-name:focus { border-color: var(--accent); outline: none; background: var(--panel-2); }
+.device-actions { display: flex; gap: 6px; }
+.device-actions button { border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 4px 9px; color: var(--muted); font-size: 0.76rem; }
+.device-actions button:hover:not(:disabled) { background: var(--panel-2); color: var(--ink); }
+.device-actions button:disabled { opacity: 0.45; cursor: default; }
+.device-meta { grid-column: 1 / -1; margin: 0; }
 
 .profiles-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .profile-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }

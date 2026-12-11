@@ -205,6 +205,9 @@
     <section class="view" id="view-history">
       <div class="section-head">
         <div class="section-title">Histórico <small>ditados recentes</small></div>
+        <select id="device-filter" class="search" aria-label="Filtrar por aparelho">
+          <option value="">Todos os aparelhos</option>
+        </select>
         <input id="search" class="search" type="search" placeholder="Buscar no texto…" autocomplete="off">
       </div>
       <div class="lower-card">
@@ -213,6 +216,7 @@
           <thead>
             <tr>
               <th>Quando</th>
+              <th>Aparelho</th>
               <th>Áudio</th>
               <th>Palavras</th>
               <th>Custo</th>
@@ -238,6 +242,7 @@
           <button class="side-item" data-section="s-general" aria-current="true">◉ &nbsp;Geral</button>
           <button class="side-item" data-section="s-dictation" aria-current="false">♩ &nbsp;Ditado</button>
           <button class="side-item" data-section="s-hotkeys" aria-current="false">⇥ &nbsp;Atalhos</button>
+          <button class="side-item" data-section="s-devices" aria-current="false">▣ &nbsp;Aparelhos</button>
           <button class="side-item" data-section="s-credential" aria-current="false">⌘ &nbsp;Credencial</button>
           <button class="side-item" data-section="s-about" aria-current="false">ⓘ &nbsp;Sobre</button>
         </aside>
@@ -403,6 +408,20 @@
                 <button id="profile-cancel" class="ghost" type="button">Cancelar</button>
               </div>
             </div>
+          </div>
+
+          <h2 id="s-devices">Aparelhos</h2>
+          <div class="settings-card">
+            <div class="field-row">
+              <div>Conectados<span id="devices-count">—</span></div>
+              <button id="devices-refresh" class="ghost">Atualizar</button>
+            </div>
+            <div id="devices-list" class="devices-list"></div>
+            <p class="theme-help">
+              Cada instalação aparece aqui: o desktop (pelo nome da máquina), cada navegador e
+              cada celular. "Esquecer" esconde o aparelho da lista, mas não apaga o histórico
+              dele — os ditados continuam com a origem registrada.
+            </p>
           </div>
 
           <h2 id="s-credential">Credencial</h2>

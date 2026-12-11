@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from vb_typer_desktop import preferences
+from vb_typer_desktop import device, preferences
 from vb_typer_desktop.api import DEFAULT_BASE_URL, token_file
 from vb_typer_desktop.tray import gtklib_available, resource_path
 
@@ -142,10 +142,14 @@ def probe(url: str, token: str, timeout: float = PROBE_TIMEOUT_S) -> tuple[bool,
     value = (token or "").strip() or (stored_token() or "")
     if not value:
         return False, "Informe o token de acesso."
+    headers = {"Authorization": f"Bearer {value}"}
+    identity = device.load_device()
+    if identity is not None:
+        headers.update(identity.headers())
     try:
         response = httpx.get(
             f"{normalized}/api/v1/settings",
-            headers={"Authorization": f"Bearer {value}"},
+            headers=headers,
             timeout=timeout,
         )
     except httpx.HTTPError as exc:

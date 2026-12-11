@@ -31,6 +31,7 @@ CSV_HEADER = [
     "audio_bytes",
     "model",
     "language",
+    "device",
     "cost_usd",
     "text_cost_usd",
     "total_cost_usd",
@@ -49,6 +50,7 @@ def _filters(
     model: str | None,
     inserted: bool | None,
     search: str | None,
+    device: str | None = None,
 ) -> dict:
     return {
         "date_from": normalize_bound(date_from),
@@ -56,6 +58,7 @@ def _filters(
         "model": model,
         "inserted": inserted,
         "search": search,
+        "device": device,
     }
 
 
@@ -69,11 +72,14 @@ def list_transcriptions(
     model: str | None = None,
     inserted: bool | None = None,
     search: Annotated[str | None, Query(alias="q")] = None,
+    device: Annotated[
+        str | None, Query(description="Aparelho de origem; 'none' = sem origem.")
+    ] = None,
 ) -> TranscriptionPage:
     items, total = container.history.list(
         limit=limit,
         offset=offset,
-        **_filters(date_from, date_to, model, inserted, search),
+        **_filters(date_from, date_to, model, inserted, search, device),
     )
     return TranscriptionPage(
         items=[TranscriptionRead.model_validate(item) for item in items],
@@ -91,11 +97,13 @@ def export_csv(
     model: str | None = None,
     inserted: bool | None = None,
     search: Annotated[str | None, Query(alias="q")] = None,
+    device: Annotated[str | None, Query(description="Aparelho de origem.")] = None,
 ) -> Response:
     """CSV com BOM e separador ``;`` para abrir direto no Excel pt-BR."""
     rows: list[Transcription] = container.history.all(
-        **_filters(date_from, date_to, model, inserted, search)
+        **_filters(date_from, date_to, model, inserted, search, device)
     )
+    container.history.attach_device_names(rows)
     totals = container.history.version_totals([row.id for row in rows])
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";")
@@ -113,6 +121,7 @@ def export_csv(
                 row.audio_bytes,
                 row.model,
                 row.language,
+                row.device_name or "",
                 f"{audio_cost:.6f}",
                 f"{text_cost:.6f}",
                 f"{audio_cost + text_cost:.6f}",

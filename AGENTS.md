@@ -236,6 +236,21 @@ Antes de encerrar qualquer tarefa: `ruff check`, `ruff format --check` e
     `app.js` e 2 s bastam. Ao gravar pela bandeja, o cliente adota a resposta na
     hora (o próximo ditado já usa a escolha nova).
 
+30. A origem de cada ditado é o **aparelho** que o enviou: `X-Device-Id`,
+    `X-Device-Name`, `X-Device-Platform` e `X-Client-Version` em toda chamada. O
+    id nasce no cliente e nunca muda (`device.json` no desktop, `localStorage`
+    no navegador); o backend grava `devices` e `device_id` em `transcriptions` e
+    `jobs`. Registros anteriores e importados ficam **nulos** — origem
+    desconhecida nunca é inventada. Cabeçalho é ASCII: o nome é transliterado
+    (`João` → `Joao`) e só a renomeação pela web aceita acentos. A presença é
+    atualizada em toda chamada autenticada, mas o `DeviceService` grava no máximo
+    **1×/45 s por aparelho** (online = visto nos últimos 120 s), senão o poll de
+    2 s do desktop viraria escrita no SQLite. "Esquecer" **arquiva**: some da
+    lista e o histórico daquele aparelho continua. O `device_id` é rótulo, **não
+    autenticação** (token único) — vira fronteira só com token por dispositivo.
+    A lista de aparelhos **não** entra na `version` de `/settings`, ou o desktop
+    passaria a rebuscar tudo a cada poll.
+
 ## Testes
 
 - Use o cliente ASGI (`httpx.ASGITransport` + `LifespanManager`), nunca o

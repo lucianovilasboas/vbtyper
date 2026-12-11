@@ -41,6 +41,9 @@ class TranscriptionRead(ORMModel):
     # Destino de entrega e ferramentas efetivas aplicadas ao texto.
     delivery: str = "text"
     tools: list[str] = []
+    # Aparelho de origem; nulo nos registros anteriores aos dispositivos.
+    device_id: str | None = None
+    device_name: str | None = None
     # Só o detalhe preenche as versões; a lista fica leve.
     versions: list[VersionRead] = []
     # Segunda etapa: custo e tokens somados das versões (0 quando não houve ajuste).

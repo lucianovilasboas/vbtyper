@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from vb_typer.db.models import Transcription, TranscriptionVersion
+from vb_typer.db.models import Device, Transcription, TranscriptionVersion
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,8 @@ class TranscriptionFilter:
     model: str | None = None
     inserted: bool | None = None
     search: str | None = None
+    # Aparelho de origem; ``"none"`` filtra os ditados sem origem conhecida.
+    device: str | None = None
 
 
 def _apply(stmt, filters: TranscriptionFilter):
@@ -33,6 +35,10 @@ def _apply(stmt, filters: TranscriptionFilter):
         stmt = stmt.where(
             or_(Transcription.text.ilike(pattern), Transcription.error.ilike(pattern))
         )
+    if filters.device == "none":
+        stmt = stmt.where(Transcription.device_id.is_(None))
+    elif filters.device:
+        stmt = stmt.where(Transcription.device_id == filters.device)
     return stmt
 
 
@@ -73,7 +79,19 @@ class TranscriptionRepository:
             item.text_cost_usd = cost
             item.prompt_tokens = prompt
             item.completion_tokens = completion
+        self.attach_device_names(session, items)
         return items, int(total)
+
+    def attach_device_names(self, session: Session, items: list[Transcription]) -> None:
+        """Preenche ``device_name`` na página com uma consulta só."""
+        ids = {item.device_id for item in items if item.device_id}
+        names: dict[str, str] = {}
+        if ids:
+            names = dict(
+                session.execute(select(Device.id, Device.name).where(Device.id.in_(ids))).all()
+            )
+        for item in items:
+            item.device_name = names.get(item.device_id or "")
 
     def all(self, session: Session, filters: TranscriptionFilter) -> list[Transcription]:
         stmt = _apply(select(Transcription), filters).order_by(Transcription.id.asc())
