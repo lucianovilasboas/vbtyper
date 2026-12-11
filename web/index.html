@@ -60,6 +60,17 @@
       </div>
     </div>
 
+    <div class="install update" id="update-banner" hidden>
+      <div class="install-text">
+        <strong id="update-title">Nova versão disponível</strong>
+        <span id="update-help">Baixe o cliente novo em Configurações › Sobre.</span>
+      </div>
+      <div class="install-actions">
+        <button class="primary" id="update-open" type="button">Ver</button>
+        <button class="ghost" id="update-dismiss" type="button">Depois</button>
+      </div>
+    </div>
+
     <!-- Ditar -------------------------------------------------------------- -->
     <section class="view active" id="view-dictate">
       <div class="card options">
@@ -443,6 +454,16 @@
             </div>
             <div class="field-row">
               <div>Banco e modelos<span id="about-paths">—</span></div>
+            </div>
+            <div class="field-row">
+              <div>Atualizações<span id="about-update">—</span></div>
+              <span class="pill" id="update-badge">—</span>
+            </div>
+            <div class="update-downloads" id="update-downloads" hidden>
+              <a class="ghost as-link" id="dl-appimage" href="/api/v1/releases/download/appimage" download>Baixar AppImage</a>
+              <a class="ghost as-link" id="dl-deb" href="/api/v1/releases/download/deb" download>Baixar .deb</a>
+              <a class="ghost as-link" id="dl-checksum" href="/api/v1/releases/download/sha256sums" download>sha256</a>
+              <a class="ghost as-link" id="dl-notes" href="#" target="_blank" rel="noreferrer" hidden>Notas da versão</a>
             </div>
             <div class="field-row">
               <div>Documentação<span><a href="/docs" target="_blank" rel="noreferrer">/docs</a> — contrato OpenAPI da API local</span></div>
