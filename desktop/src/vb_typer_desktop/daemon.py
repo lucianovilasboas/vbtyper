@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from vb_typer_desktop import compress, connection, preferences
+from vb_typer_desktop import compress, connection, preferences, updater, updates
 from vb_typer_desktop.api import ApiClient, ApiError, Job
 from vb_typer_desktop.audio import (
     MAX_AUDIO_SECONDS,
@@ -90,6 +90,10 @@ class Daemon:
         self.models: list[str] = []
         self.smart_models: list[str] = []
         self.settings_version = ""
+        # Atualização do cliente: checada ao iniciar e a cada 6 h.
+        self.update_info: updates.UpdateInfo | None = None
+        self.restart_requested = False
+        self._update_notified = ""
         # Troca temporária por atalho: não altera o padrão do backend.
         self.profile_override = ""
         self.hotkeys: dict[str, str] = dict(DEFAULT_HOTKEYS)
@@ -226,6 +230,7 @@ class Daemon:
             "smart_models": self.smart_models,
             "language": self.language,
             "job_phase": self.job_phase,
+            "update": {"version": self.update_info.version} if self.update_info else {},
         }
         if recording and self.preferences.shows_indicator and self.preferences.shape == "wave":
             get_waveform = getattr(self.recorder, "waveform", None)
@@ -268,6 +273,7 @@ class Daemon:
         self.watcher.start()
         self._start_combo_watcher()
         self._start_options_watcher()
+        self._start_update_watcher()
         self._notify(
             "VB Typer ativo",
             "Segure Ctrl+Super para gravar; solte Ctrl ou Super para transcrever e inserir. "
@@ -281,6 +287,68 @@ class Daemon:
         thread = threading.Thread(target=self._watch_options, name="vb-typer-options", daemon=True)
         self._options_thread = thread
         thread.start()
+
+    # ------------------------------------------------------------ atualização
+
+    def _start_update_watcher(self) -> None:
+        """Checa a versão publicada ao iniciar e a cada 6 h."""
+        if getattr(self, "_update_thread", None) is not None:
+            return
+        thread = threading.Thread(target=self._watch_updates, name="vb-typer-updates", daemon=True)
+        self._update_thread = thread
+        thread.start()
+
+    def _watch_updates(self) -> None:
+        while not self.done.is_set():
+            self.check_update()
+            self.done.wait(updates.CHECK_INTERVAL_S)
+
+    def check_update(self, announce: bool = False) -> None:
+        """Consulta a versão publicada; avisa uma vez por versão nova."""
+        info = updates.check(self.api)
+        self.update_info = info
+        if info is None:
+            if announce:
+                self._notify_fn("VB Typer", "Você já está na última versão.", "normal")
+            return
+        if info.version != self._update_notified:
+            self._update_notified = info.version
+            # Aviso de versão nova fura o filtro do indicador de propósito: é um
+            # evento raro e o usuário precisa saber que há o que atualizar.
+            self._notify_fn(
+                "VB Typer — atualização",
+                f"A versão {info.version} está disponível. Na bandeja: "
+                f"Atualizar para {info.version}…",
+                "normal",
+            )
+        elif announce:
+            self._notify_fn(
+                "VB Typer — atualização",
+                f"A versão {info.version} está disponível.",
+                "normal",
+            )
+
+    def apply_update(self) -> None:
+        """Baixa, confere o checksum e troca o AppImage; depois reinicia."""
+        info = self.update_info or updates.check(self.api)
+        self.update_info = info
+        if info is None:
+            self._notify_fn("VB Typer", "Você já está na última versão.", "normal")
+            return
+        self._notify_fn("VB Typer — atualização", f"Baixando a versão {info.version}…", "normal")
+        try:
+            updater.apply(info, self.api)
+        except updater.UpdateError as exc:
+            self._notify("VB Typer — atualização", str(exc), "critical")
+            return
+        self.restart_requested = True
+        self._notify_fn(
+            "VB Typer — atualização",
+            f"Versão {info.version} instalada. Reiniciando…",
+            "normal",
+        )
+        time.sleep(0.8)
+        self.done.set()
 
     def _watch_options(self) -> None:
         while not self.done.is_set():
@@ -783,6 +851,14 @@ class Daemon:
             return {"ok": self.set_smart_model(value or "")}
         if command == "language":
             return {"ok": self.set_language(value or "")}
+        if command == "update":
+            threading.Thread(target=self.apply_update, daemon=True).start()
+            return {"ok": True}
+        if command == "check_update":
+            threading.Thread(
+                target=self.check_update, kwargs={"announce": True}, daemon=True
+            ).start()
+            return {"ok": True}
         actions = {
             "show": self.show_ui,
             "toggle": self.toggle_listener,
