@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Query, UploadFile, status
 
-from vb_typer.api.deps import ContainerDep, ManagerDep
+from vb_typer.api.deps import ContainerDep, DeviceDep, ManagerDep
 from vb_typer.db.models import Job
 from vb_typer.domain.enums import JobStatus
 from vb_typer.domain.errors import AudioTooLargeError
@@ -49,6 +49,7 @@ async def create_job(
     mode: Annotated[str | None, Form()] = None,
     profile: Annotated[str | None, Form()] = None,
     duration_s: Annotated[float | None, Form(description="Duração medida pelo cliente.")] = None,
+    claim: DeviceDep = None,
 ) -> JobRead:
     data = await _read_upload(file, container.settings.max_upload_bytes)
     job = await asyncio.to_thread(
@@ -61,6 +62,7 @@ async def create_job(
         mode=mode,
         profile=profile,
         duration_s=duration_s,
+        device_id=claim.id if claim else None,
     )
     await manager.submit(job.id)
     return job_to_read(job)

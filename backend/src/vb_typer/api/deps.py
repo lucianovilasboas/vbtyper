@@ -17,8 +17,10 @@ from vb_typer.core.config import AppSettings
 from vb_typer.core.paths import AppPaths
 from vb_typer.core.security import TOKEN_COOKIE, bearer_token, token_matches
 from vb_typer.db.session import make_engine, make_session_factory
+from vb_typer.domain.devices import DeviceClaim, parse_claim
 from vb_typer.domain.errors import UnauthorizedError
 from vb_typer.services.continuity import ContinuityService
+from vb_typer.services.devices import DeviceService
 from vb_typer.services.history import HistoryService
 from vb_typer.services.profiles import ProfileService
 from vb_typer.services.renditions import RenditionService
@@ -44,6 +46,7 @@ class Container:
     continuity: ContinuityService
     renditions: RenditionService
     transcription: TranscriptionService
+    devices: DeviceService
 
     @property
     def version(self) -> str:
@@ -80,6 +83,7 @@ def build_container(settings: AppSettings, paths: AppPaths) -> Container:
         transcription=TranscriptionService(
             session_factory, settings, audio_store, secrets, profiles
         ),
+        devices=DeviceService(session_factory),
     )
 
 
@@ -95,9 +99,24 @@ def get_manager(request: Request) -> JobManager:
     return request.app.state.manager
 
 
+def device_claim(
+    x_device_id: Annotated[str | None, Header(alias="X-Device-Id")] = None,
+    x_device_name: Annotated[str | None, Header(alias="X-Device-Name")] = None,
+    x_device_platform: Annotated[str | None, Header(alias="X-Device-Platform")] = None,
+    x_client_version: Annotated[str | None, Header(alias="X-Client-Version")] = None,
+) -> DeviceClaim | None:
+    """O aparelho declarado pelo cliente; ``None`` sem um id aceitavel.
+
+    Os nomes levam o prefixo ``x_`` porque um parâmetro chamado ``device_id``
+    colidiria com ``{device_id}`` das rotas de aparelhos dentro das dependências.
+    """
+    return parse_claim(x_device_id, x_device_name, x_device_platform, x_client_version)
+
+
 async def require_token(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
+    claim: Annotated[DeviceClaim | None, Depends(device_claim)] = None,
 ) -> None:
     """Aceita ``Authorization: Bearer`` ou o cookie de mesma origem do app web."""
     expected = request.app.state.api_token
@@ -105,6 +124,9 @@ async def require_token(
     if not token_matches(provided, expected):
         raise UnauthorizedError("Token de acesso ausente ou inválido.")
 
+    request.app.state.container.devices.touch(claim)
+
 
 ContainerDep = Annotated[Container, Depends(get_container)]
 ManagerDep = Annotated[JobManager, Depends(get_manager)]
+DeviceDep = Annotated[DeviceClaim | None, Depends(device_claim)]

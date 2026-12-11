@@ -33,6 +33,7 @@ def new_transcription(
     legacy_id: int | None = None,
     delivery: str = "text",
     tools: list[str] | None = None,
+    device_id: str | None = None,
 ) -> Transcription:
     """Monta a linha de histórico sem tocar no banco."""
     return Transcription(
@@ -56,4 +57,5 @@ def new_transcription(
         legacy_id=legacy_id,
         delivery=delivery,
         tools=list(tools or []),
+        device_id=device_id,
     )

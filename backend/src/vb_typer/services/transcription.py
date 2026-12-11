@@ -95,6 +95,7 @@ class TranscriptionService:
         mode: str | None = None,
         profile: str | None = None,
         duration_s: float | None = None,
+        device_id: str | None = None,
     ) -> Job:
         if model and model not in self.settings.allowed_models:
             raise InvalidModelError(
@@ -126,6 +127,7 @@ class TranscriptionService:
                 size_bytes=stored.size,
                 duration_s=duration,
                 audio_path=str(stored.path),
+                device_id=device_id,
             )
             self.jobs.add(session, job)
             session.commit()
@@ -265,6 +267,7 @@ class TranscriptionService:
                 continuity_count=continuity_count,
                 delivery=delivery,
                 tools=tools,
+                device_id=job.device_id,
             )
             self.transcriptions.add(session, row)
             # Só há versão quando a segunda chamada aconteceu de fato: o texto

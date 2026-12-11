@@ -46,6 +46,7 @@ class HistoryService:
         legacy_source: str | None = None,
         legacy_id: int | None = None,
         keep_audio: bool | None = None,
+        device_id: str | None = None,
     ) -> Transcription:
         keep = self.settings.keep_audio if keep_audio is None else keep_audio
         with self.session_factory() as session:
@@ -66,6 +67,7 @@ class HistoryService:
                 created_at=created_at,
                 legacy_source=legacy_source,
                 legacy_id=legacy_id,
+                device_id=device_id,
             )
             self.repo.add(session, row)
             session.commit()
@@ -82,6 +84,7 @@ class HistoryService:
         model: str | None = None,
         inserted: bool | None = None,
         search: str | None = None,
+        device: str | None = None,
     ) -> tuple[list[Transcription], int]:
         filters = TranscriptionFilter(
             date_from=date_from,
@@ -89,6 +92,7 @@ class HistoryService:
             model=model,
             inserted=inserted,
             search=search,
+            device=device,
         )
         with self.session_factory() as session:
             return self.repo.list(session, filters, limit=limit, offset=offset)
@@ -97,6 +101,11 @@ class HistoryService:
         criteria = TranscriptionFilter(**filters)
         with self.session_factory() as session:
             return self.repo.all(session, criteria)
+
+    def attach_device_names(self, rows: list[Transcription]) -> None:
+        """Preenche ``device_name`` nas linhas, com uma consulta só."""
+        with self.session_factory() as session:
+            self.repo.attach_device_names(session, rows)
 
     def version_totals(self, ids: list[int]) -> dict[int, tuple[float, int, int]]:
         """Custo e tokens do ajuste de texto, por transcrição."""
@@ -108,6 +117,7 @@ class HistoryService:
             row = self.repo.get(session, transcription_id)
             if row is None:
                 raise NotFoundError("Transcrição não encontrada.")
+            self.repo.attach_device_names(session, [row])
             session.expunge(row)
             return row
 
