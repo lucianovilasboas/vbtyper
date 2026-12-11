@@ -177,3 +177,19 @@ def test_choice_menu_hides_when_the_server_has_no_choices(tray):
 
     menu.sync(["a"], "a")
     assert menu.item.shown is True
+
+
+def test_item_path_matches_the_watcher_naming(tray):
+    assert tray.item_path("vb-typer") == "/org/ayatana/NotificationItem/vb_typer"
+    assert tray.item_path("a-b-c") == "/org/ayatana/NotificationItem/a_b_c"
+
+
+def test_registration_recognises_the_real_watcher_entry(tray):
+    items = [":1.234/org/ayatana/NotificationItem/vb_typer"]
+    assert tray.is_registered(items, "vb-typer")
+    assert not tray.is_registered([], "vb-typer")
+    assert not tray.is_registered([":1.1/org/ayatana/NotificationItem/outro"], "vb-typer")
+
+
+def test_registration_ignores_a_broken_snapshot(tray):
+    assert not tray.is_registered(None, "vb-typer")

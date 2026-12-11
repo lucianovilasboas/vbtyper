@@ -180,3 +180,40 @@ def test_stop_signal_shuts_down_by_the_normal_path():
         assert daemon.done.is_set()
     finally:
         signal.signal(signal.SIGTERM, original)
+
+
+def test_helper_supervisor_restarts_what_died():
+    """Bandeja/indicador não podem sumir em silêncio se o processo morrer."""
+    from types import SimpleNamespace
+
+    from vb_typer_desktop.__main__ import _supervise_helpers
+
+    class Done:
+        def __init__(self):
+            self.calls = 0
+
+        def wait(self, timeout):
+            self.calls += 1
+            return self.calls > 2
+
+    class Dead:
+        def poll(self):
+            return 1
+
+    class Alive:
+        def poll(self):
+            return None
+
+    spawned = []
+
+    def spawn():
+        spawned.append(True)
+        return Alive()
+
+    daemon = SimpleNamespace(done=Done())
+    helpers = [(spawn, Dead())]
+
+    _supervise_helpers(daemon, helpers)
+
+    assert len(spawned) == 1  # substituiu uma vez e não insistiu no vivo
+    assert isinstance(helpers[0][1], Alive)

@@ -19,6 +19,28 @@ POLL_MS = 400
 BUSY_BLINK_MS = 180
 ICON_FALLBACK = "audio-input-microphone"
 
+# O item do AppIndicator vive no watcher do painel. No login, o cliente pode
+# subir antes do host da bandeja terminar de se estabelecer: o registro some e
+# o ícone fica invisível para sempre (o processo continua vivo). Por isso o
+# helper confere se o item está lá e recria o indicador quando não está.
+ITEM_ID = "vb-typer"
+WATCHER_NAME = "org.kde.StatusNotifierWatcher"
+WATCHER_PATH = "/StatusNotifierWatcher"
+WATCHER_INTERFACE = WATCHER_NAME
+REGISTRATION_CHECKS_MS = (2000, 4000, 8000, 16000, 32000)
+REGISTRATION_STEADY_MS = 60000
+
+
+def item_path(name: str = ITEM_ID) -> str:
+    """Caminho do item no barramento: `vb-typer` -> .../vb_typer."""
+    return "/org/ayatana/NotificationItem/" + name.replace("-", "_")
+
+
+def is_registered(items, name: str = ITEM_ID) -> bool:
+    """A lista do watcher contém o nosso item? (entradas são ``:1.x/<caminho>``)"""
+    wanted = item_path(name)
+    return any(str(entry).endswith(wanted) for entry in items or ())
+
 
 def icon_name(dictating: bool, recording: bool, blink: bool = False,
               processing: bool = False, busy_alt: bool = False) -> str:
@@ -143,10 +165,11 @@ class Tray:
 
         gi.require_version("Gtk", "3.0")
         gi.require_version("AyatanaAppIndicator3", "0.1")
-        from gi.repository import GLib, Gtk
+        from gi.repository import Gio, GLib, Gtk
         from gi.repository import AyatanaAppIndicator3 as AppIndicator
 
         self.GLib = GLib
+        self.Gio = Gio
         self.Gtk = Gtk
         self.AppIndicator = AppIndicator
         self.socket_path = socket_path
@@ -155,11 +178,8 @@ class Tray:
         self.blink = False
         self.processing = False
         self.busy_alt = False
-        self.indicator = self.AppIndicator.Indicator.new(
-            "vb-typer", ICON_FALLBACK, self.AppIndicator.IndicatorCategory.APPLICATION_STATUS
-        )
-        self.indicator.set_status(self.AppIndicator.IndicatorStatus.ACTIVE)
-        self.indicator.set_title("VB Typer")
+        # Quantas vezes já tentamos registrar; controla o intervalo do vigia.
+        self.registration_attempts = 0
 
         self.menu = self.Gtk.Menu()
         self.open_item = self.Gtk.MenuItem(label="Abrir configurações")
@@ -223,12 +243,72 @@ class Tray:
         quit_item.show()
         self.menu.append(quit_item)
 
+        # O indicador só existe depois do menu: o vigia pode recriá-lo.
+        self._make_indicator()
+
         # O primeiro estado já preenche o submenu; o host relê a árvore ao receber
         # o menu pronto, então a lista não depende do primeiro uso.
         self.refresh()
+        self.GLib.timeout_add(POLL_MS, self.refresh)
+        self.GLib.timeout_add(REGISTRATION_CHECKS_MS[0], self._check_registration)
+
+    def _make_indicator(self) -> None:
+        self.indicator = self.AppIndicator.Indicator.new(
+            ITEM_ID, ICON_FALLBACK, self.AppIndicator.IndicatorCategory.APPLICATION_STATUS
+        )
+        self.indicator.set_status(self.AppIndicator.IndicatorStatus.ACTIVE)
+        self.indicator.set_title("VB Typer")
         self.indicator.set_menu(self.menu)
         self.indicator.set_secondary_activate_target(self.open_item)
-        self.GLib.timeout_add(POLL_MS, self.refresh)
+
+    def _registered_items(self) -> list[str] | None:
+        """Itens no watcher do painel; ``None`` quando ele não responde."""
+        try:
+            bus = self.Gio.bus_get_sync(self.Gio.BusType.SESSION, None)
+            result = bus.call_sync(
+                WATCHER_NAME,
+                WATCHER_PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                self.GLib.Variant("(ss)", (WATCHER_INTERFACE, "RegisteredStatusNotifierItems")),
+                None,
+                self.Gio.DBusCallFlags.NONE,
+                1000,
+                None,
+            )
+            return list(result.unpack()[0] or [])
+        except Exception:  # noqa: BLE001 - watcher fora do ar: tenta de novo depois
+            return None
+
+    def _check_registration(self) -> bool:
+        """Recria o indicador quando o login perde o registro do item.
+
+        O processo pode subir antes do host da bandeja: o item some sem erro e
+        o ícone nunca aparece. Recriar o indicador registra de novo. Depois de
+        registrado, o vigia continua, devagar, para o caso de o watcher
+        reiniciar (sessão gráfica reiniciada, por exemplo).
+        """
+        items = self._registered_items()
+        registered = items is None or is_registered(items)
+        if not registered:
+            self._rebuild_indicator()
+            delay = REGISTRATION_CHECKS_MS[
+                min(self.registration_attempts, len(REGISTRATION_CHECKS_MS) - 1)
+            ]
+            self.registration_attempts += 1
+        else:
+            self.registration_attempts = 0
+            delay = REGISTRATION_STEADY_MS
+        self.GLib.timeout_add(delay, self._check_registration)
+        return False
+
+    def _rebuild_indicator(self) -> None:
+        try:
+            self.indicator.set_status(self.AppIndicator.IndicatorStatus.PASSIVE)
+        except Exception:  # noqa: BLE001 - indicador antigo já pode ter sumido
+            pass
+        self._make_indicator()
+        self.refresh()
 
     def _on_update(self, *_) -> None:
         self.send("update" if self.shown_update else "check_update")

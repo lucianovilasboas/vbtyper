@@ -109,7 +109,10 @@ Antes de encerrar qualquer tarefa: `ruff check`, `ruff format --check` e
 15. O indicador e a bandeja são helpers GTK3 em **processo separado**, no Python
     do sistema (`/usr/bin/python3`) — o PyGObject não empacota no PyInstaller.
     Eles só leem o estado pelo socket de controle; nenhuma lógica do ditado mora
-    ali. `tray/tray_helper.py` veio do 1.x e mantém a estrutura original; as
+    ali. A bandeja é **auto-recuperável**: o item do AppIndicator é comparado com
+    o `StatusNotifierWatcher` (2 s, 4 s, 8 s… e depois a cada 60 s) e o indicador
+    é recriado quando o login perde o registro — sintoma de ícone invisível com o
+    processo vivo. O cliente também **reinicia o helper** se ele morrer. `tray/tray_helper.py` veio do 1.x e mantém a estrutura original; as
     adições do 2.0 estão marcadas no arquivo (o item **Perfis** e o submenu dele),
     com o resto intocado. **Não use `RadioMenuItem`/`CheckMenuItem` nesse menu:**
     o host do AppIndicator constrói o menu no primeiro uso e ativava um item
