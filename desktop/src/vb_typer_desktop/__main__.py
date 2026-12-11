@@ -11,7 +11,7 @@ import sys
 import time
 from dataclasses import replace
 
-from vb_typer_desktop import __version__, connection, preferences
+from vb_typer_desktop import __version__, connection, device, preferences
 from vb_typer_desktop.api import ApiClient, ApiError, load_token
 from vb_typer_desktop.control import ControlServer, control_socket_path, talk_to_running_instance
 from vb_typer_desktop.daemon import Daemon
@@ -252,6 +252,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         print(f"VB Typer Desktop {__version__}")
         return 0
+
+    # Identidade do aparelho: criada uma vez, antes de qualquer chamada, para a
+    # central saber de onde vem o ditado desde o primeiro uso.
+    device.ensure_device()
 
     prefs = preferences.load()
     if args.notices:
