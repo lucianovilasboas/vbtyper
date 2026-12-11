@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from vb_typer.core.config import AppSettings
 from vb_typer.core.timeutil import local_stamp, normalize_bound, parse_local_stamp
-from vb_typer.db.models import Transcription
+from vb_typer.db.models import Transcription, TranscriptionVersion
 from vb_typer.domain.enums import Granularity
 from vb_typer.domain.pricing import cost_usd
 
@@ -71,15 +71,26 @@ class StatsService:
         self.session_factory = session_factory
         self.settings = settings
 
+    def first_stamp(self) -> str | None:
+        """Data do ditado mais antigo: o início de "desde o começo"."""
+        with self.session_factory() as session:
+            return session.scalar(select(func.min(Transcription.created_at)))
+
     def bounds(
         self, date_from: str | None, date_to: str | None, default_days: int = 30
     ) -> tuple[str, str]:
         end = normalize_bound(date_to, upper=True) or local_stamp()
+        default_start = _stamp(
+            (parse_local_stamp(end) - timedelta(days=default_days - 1)).replace(
+                hour=0, minute=0, second=0
+            )
+        )
+        # "all" é o intervalo inteiro: sem ele, não haveria total geral.
+        if (date_from or "").strip().lower() == "all":
+            return self.first_stamp() or default_start, end
         start = normalize_bound(date_from)
         if start is None:
-            start_dt = parse_local_stamp(end) - timedelta(days=default_days - 1)
-            start_dt = start_dt.replace(hour=0, minute=0, second=0)
-            start = _stamp(start_dt)
+            start = default_start
         return start, end
 
     def summary(self, date_from: str, date_to: str) -> dict:
@@ -115,8 +126,21 @@ class StatsService:
                 .where(*window)
                 .group_by(Transcription.model)
             ).all()
+            # Segunda etapa (perfis de texto): os tokens e o custo dela vivem nas
+            # versões. Sem este join o total ignorava todo o ajuste.
+            text_row = session.execute(
+                select(
+                    func.coalesce(func.sum(TranscriptionVersion.prompt_tokens), 0),
+                    func.coalesce(func.sum(TranscriptionVersion.completion_tokens), 0),
+                    func.coalesce(func.sum(TranscriptionVersion.cost_usd), 0.0),
+                )
+                .join(Transcription, Transcription.id == TranscriptionVersion.transcription_id)
+                .where(*window)
+            ).one()
 
         total = int(row[0])
+        audio_cost = sum(cost_usd(model, seconds) for model, seconds in priced)
+        text_cost = float(text_row[2])
         return {
             "total": total,
             "seconds": float(row[1]),
@@ -129,7 +153,11 @@ class StatsService:
             "first_at": row[8],
             "last_at": row[9],
             "no_duration": max(0, total - int(row[10])),
-            "cost_usd": sum(cost_usd(model, seconds) for model, seconds in priced),
+            "prompt_tokens": int(text_row[0]),
+            "completion_tokens": int(text_row[1]),
+            "audio_cost_usd": round(audio_cost, 6),
+            "text_cost_usd": round(text_cost, 6),
+            "cost_usd": round(audio_cost + text_cost, 6),
         }
 
     def series(self, date_from: str, date_to: str, granularity: Granularity) -> list[dict]:
@@ -201,9 +229,18 @@ class StatsService:
 
     def insights(self, date_from: str, date_to: str) -> dict:
         summary = self.summary(date_from, date_to)
-        hours = self.series(date_from, date_to, Granularity.HOUR)
-        days = self.series(date_from, date_to, Granularity.DAY)
+        # Hora do dia e dias ativos vêm de consultas diretas: montar séries
+        # horárias aqui estourava MAX_BUCKETS em qualquer intervalo longo.
+        hours = self.hours_of_day(date_from, date_to)
         with self.session_factory() as session:
+            active_day_count = session.scalar(
+                select(
+                    func.count(func.distinct(func.substr(Transcription.created_at, 1, 10)))
+                ).where(
+                    Transcription.created_at >= date_from,
+                    Transcription.created_at <= date_to,
+                )
+            )
             longest = session.execute(
                 select(Transcription.text, Transcription.duration_s, Transcription.words)
                 .where(
@@ -227,8 +264,10 @@ class StatsService:
             ]
 
         minutes = summary["seconds"] / 60
-        active_days = max(1, sum(1 for day in days if day["count"]))
-        peak = max(hours, key=lambda item: item["count"], default={"label": "—", "count": 0})
+        active_days = max(1, int(active_day_count or 0))
+        peak = max(hours, key=lambda item: item["count"], default=None)
+        # A UI sempre mostrou "HH:00"; manter o formato ao vir da hora do dia.
+        peak_label = f"{peak['hour']:02d}:00" if peak and peak["count"] else "—"
         p95 = latencies[max(0, math.ceil(0.95 * len(latencies)) - 1)] if latencies else 0
         total = summary["total"]
         dated = max(0, total - summary["no_duration"])
@@ -236,8 +275,8 @@ class StatsService:
             "words_per_minute": (summary["words"] / minutes) if minutes else 0.0,
             "dictations_per_active_day": (total / active_days) if active_days else 0.0,
             "average_duration": (summary["seconds"] / dated) if dated else 0.0,
-            "peak_hour": peak["label"],
-            "peak_hour_count": peak["count"],
+            "peak_hour": peak_label,
+            "peak_hour_count": peak["count"] if peak else 0,
             "api_average_ms": summary["avg_ms"],
             "api_p95_ms": p95,
             "longest": (

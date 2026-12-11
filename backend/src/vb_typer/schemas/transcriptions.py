@@ -43,6 +43,10 @@ class TranscriptionRead(ORMModel):
     tools: list[str] = []
     # Só o detalhe preenche as versões; a lista fica leve.
     versions: list[VersionRead] = []
+    # Segunda etapa: custo e tokens somados das versões (0 quando não houve ajuste).
+    text_cost_usd: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
     @computed_field
     @property
@@ -50,13 +54,24 @@ class TranscriptionRead(ORMModel):
         """Custo estimado do áudio deste ditado, pela tarifa do modelo usado."""
         return round(cost_usd(self.model, self.duration_s), 6)
 
+    @computed_field
+    @property
+    def total_cost_usd(self) -> float:
+        """Custo real do ditado: áudio + ajuste de texto."""
+        return round(self.cost_usd + self.text_cost_usd, 6)
+
 
 def transcription_read(row, versions=None) -> TranscriptionRead:
     """Transcrição + versões editoriais (quando pedidas)."""
     data = TranscriptionRead.model_validate(row)
     if versions:
         data = data.model_copy(
-            update={"versions": [VersionRead.model_validate(item) for item in versions]}
+            update={
+                "versions": [VersionRead.model_validate(item) for item in versions],
+                "text_cost_usd": round(sum(item.cost_usd for item in versions), 6),
+                "prompt_tokens": sum(item.prompt_tokens for item in versions),
+                "completion_tokens": sum(item.completion_tokens for item in versions),
+            }
         )
     return data
 

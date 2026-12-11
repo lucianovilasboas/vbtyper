@@ -34,6 +34,9 @@ async def test_summary_over_default_window(client, auth, container):
     assert body["summary"]["total"] == 2
     assert body["summary"]["seconds"] == 90.0
     assert body["summary"]["words"] == 5
+    assert round(body["summary"]["audio_cost_usd"], 6) == round(90 / 60 * 0.003, 6)
+    # Sem perfis de texto, o total é só o áudio.
+    assert body["summary"]["text_cost_usd"] == 0.0
     assert round(body["summary"]["cost_usd"], 6) == round(90 / 60 * 0.003, 6)
     assert len(body["series"]) == 30
 
@@ -160,6 +163,77 @@ async def test_hours_of_day_has_24_buckets(client, auth, container):
     assert hours[base.hour]["seconds"] == 15.0
     assert hours[other.hour]["count"] == 1
     assert hours[other.hour]["words"] == 3
+
+
+def _add_version(container, transcription_id, *, prompt, completion, cost, model="gpt-4o-mini"):
+    from vb_typer.db.models import TranscriptionVersion
+
+    with container.session_factory() as session:
+        session.add(
+            TranscriptionVersion(
+                transcription_id=transcription_id,
+                profile="revisado",
+                text="texto ajustado",
+                model=model,
+                prompt_tokens=prompt,
+                completion_tokens=completion,
+                cost_usd=cost,
+                created_at=_stamp(datetime.now()),
+            )
+        )
+        session.commit()
+
+
+async def test_summary_adds_text_tokens_and_cost(client, auth, container):
+    """O total não pode ignorar a segunda etapa: tokens e custo dela contam."""
+    now = datetime.now()
+    row = _record(container, text="um dois", when=now, duration=60)
+    _add_version(container, row.id, prompt=1000, completion=500, cost=0.25)
+
+    body = await client.get("/api/v1/stats", headers=auth)
+    summary = body.json()["summary"]
+
+    assert summary["prompt_tokens"] == 1000
+    assert summary["completion_tokens"] == 500
+    assert summary["audio_cost_usd"] == round(60 / 60 * 0.003, 6)
+    assert summary["text_cost_usd"] == 0.25
+    assert summary["cost_usd"] == round(60 / 60 * 0.003 + 0.25, 6)
+
+
+async def test_from_all_reaches_the_oldest_dictation(client, auth, container):
+    """Sem `from=all` não existia total geral: a janela padrão é de 30 dias."""
+    now = datetime.now()
+    old = now - timedelta(days=400)
+    _record(container, text="recente", when=now, duration=10)
+    _record(container, text="antigo", when=old, duration=20)
+
+    response = await client.get(
+        "/api/v1/stats", headers=auth, params={"from": "all", "granularity": "month"}
+    )
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["from"] == _stamp(old)
+    assert body["summary"]["total"] == 2
+
+
+async def test_long_range_no_longer_overflows_the_hourly_series(client, auth, container):
+    """Regressão: intervalo > ~208 dias montava a série horária e devolvia 500."""
+    _record(container, text="marco", when=datetime(2024, 1, 5, 10, 0), duration=10)
+    _record(container, text="hoje", when=datetime.now(), duration=10)
+
+    response = await client.get(
+        "/api/v1/stats",
+        headers=auth,
+        params={
+            "from": "2024-01-01",
+            "to": datetime.now().strftime("%Y-%m-%d"),
+            "granularity": "month",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["summary"]["total"] == 2
 
 
 async def test_stats_exposes_the_server_now(client, auth):

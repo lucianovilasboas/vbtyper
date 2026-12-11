@@ -27,6 +27,12 @@ class StatsSummary(BaseModel):
     first_at: str | None = None
     last_at: str | None = None
     no_duration: int
+    # Segunda etapa (perfis de texto): tokens e custo das versões geradas.
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    audio_cost_usd: float = 0.0
+    text_cost_usd: float = 0.0
+    # Custo total do período: áudio + ajuste de texto.
     cost_usd: float
 
 

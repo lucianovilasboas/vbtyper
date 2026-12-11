@@ -98,6 +98,11 @@ class HistoryService:
         with self.session_factory() as session:
             return self.repo.all(session, criteria)
 
+    def version_totals(self, ids: list[int]) -> dict[int, tuple[float, int, int]]:
+        """Custo e tokens do ajuste de texto, por transcrição."""
+        with self.session_factory() as session:
+            return self.repo.version_totals(session, ids)
+
     def get(self, transcription_id: int) -> Transcription:
         with self.session_factory() as session:
             row = self.repo.get(session, transcription_id)

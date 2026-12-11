@@ -1226,9 +1226,12 @@ function historyRow(item) {
   row.append(words);
 
   const cost = cell("num");
-  cost.textContent = item.duration_s ? formatCost(item.cost_usd) : "—";
+  // Custo real do ditado: áudio + ajuste de texto (quando houve).
+  cost.textContent = item.duration_s ? formatCost(item.total_cost_usd) : "—";
   cost.dataset.label = "custo";
-  cost.title = `tarifa de ${item.model}`;
+  cost.title = item.text_cost_usd
+    ? `áudio ${formatCost(item.cost_usd)} + ajuste ${formatCost(item.text_cost_usd)} · ${item.model}`
+    : `tarifa de ${item.model}`;
   row.append(cost);
 
   const body = cell("text-cell");
@@ -1410,11 +1413,14 @@ function versionToolbar(item, detail, textEl, row, profileBadge) {
 
 async function loadHistorySummary() {
   try {
-    const data = await api.stats({ granularity: "day" });
+    // `from: "all"` = histórico inteiro; a janela de 30 dias é só do painel de
+    // atividade e escondia dois terços dos ditados nesta linha.
+    const data = await api.stats({ from: "all", granularity: "day" });
     const unknown = data.summary.no_duration;
+    const since = data.from ? ` desde ${data.from.slice(0, 10).split("-").reverse().join("/")}` : "";
     $("history-summary").textContent =
-      `${number.format(data.summary.total)} ditados · ${humanSeconds(data.summary.seconds)} de áudio` +
-      ` · ${number.format(data.summary.words)} palavras · ${formatCost(data.summary.cost_usd)} estimados` +
+      `${number.format(data.summary.total)} ditados${since} · ${humanSeconds(data.summary.seconds)} de áudio` +
+      ` · ${number.format(data.summary.words)} palavras · ${formatCost(data.summary.cost_usd)} no total` +
       (unknown ? ` · ${number.format(unknown)} sem duração` : "");
   } catch {
     $("history-summary").textContent = "—";
@@ -1585,6 +1591,12 @@ function renderInsights(data) {
     `p95 da API: ${number.format(insights.api_p95_ms)} ms`,
     `falhas: ${number.format(data.summary.failures)}`,
   ];
+  if (data.summary.prompt_tokens || data.summary.completion_tokens) {
+    parts.push(
+      `ajuste: ${number.format(data.summary.prompt_tokens)} tokens de entrada, ` +
+        `${number.format(data.summary.completion_tokens)} de saída`
+    );
+  }
   if (data.summary.no_duration) {
     parts.push(`${number.format(data.summary.no_duration)} sem duração`);
   }
@@ -1603,8 +1615,9 @@ function renderMetrics(data) {
     ? `${number.format(summary.not_inserted)} sem inserir`
     : "todos inseridos";
   $("m-cost").textContent = formatCost(summary.cost_usd);
+  // O total soma áudio e ajuste; a legenda mostra a divisão para conferência.
   $("m-cost-sub").textContent = summary.total
-    ? `${formatCost(summary.cost_usd / summary.total)} por ditado`
+    ? `áudio ${formatCost(summary.audio_cost_usd)} + ajuste ${formatCost(summary.text_cost_usd)}`
     : "—";
 }
 
@@ -1638,20 +1651,27 @@ function renderNowCaption() {
 
 async function loadActivity() {
   const to = new Date();
+  const everything = state.period.days === "all";
   const from = new Date();
-  from.setDate(from.getDate() - (state.period.days - 1));
+  from.setDate(from.getDate() - (Number(state.period.days) - 1));
   const heatFrom = new Date();
   heatFrom.setDate(heatFrom.getDate() - (HEATMAP_DAYS - 1));
 
   const [data, daily] = await Promise.all([
-    api.stats({ from: isoDate(from), to: isoDate(to), granularity: state.period.granularity }),
+    api.stats({
+      from: everything ? "all" : isoDate(from),
+      to: isoDate(to),
+      granularity: everything ? "month" : state.period.granularity,
+    }),
     api.stats({ from: isoDate(heatFrom), to: isoDate(to), granularity: "day" }),
   ]);
 
   state.series = data.series;
   state.now = data.now;
   state.nowKey = clockKey();
-  $("period-caption").textContent = `nos últimos ${state.period.days} dias`;
+  $("period-caption").textContent = everything
+    ? `desde ${data.from.slice(0, 10).split("-").reverse().join("/")}`
+    : `nos últimos ${state.period.days} dias`;
   renderNowCaption();
   renderMetrics(data);
   drawVolume();
@@ -1915,7 +1935,10 @@ function bindEvents() {
     for (const sibling of $("activity-periods").children) {
       sibling.setAttribute("aria-pressed", String(sibling === button));
     }
-    state.period = { days: Number(button.dataset.days), granularity: button.dataset.granularity };
+    state.period = {
+      days: button.dataset.days === "all" ? "all" : Number(button.dataset.days),
+      granularity: button.dataset.granularity,
+    };
     loadActivity().catch((error) => setStatus(error.message, "error"));
   });
 
