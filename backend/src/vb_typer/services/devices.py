@@ -15,6 +15,7 @@ from vb_typer.db.models import Device, Transcription, TranscriptionVersion
 from vb_typer.domain.devices import DeviceClaim, clean_device_name
 from vb_typer.domain.errors import DomainError, NotFoundError
 from vb_typer.domain.pricing import cost_usd
+from vb_typer.domain.releases import version_tuple
 
 log = logging.getLogger(__name__)
 
@@ -173,6 +174,25 @@ class DeviceService:
                 }
             )
         return result
+
+    def max_client_version(self) -> str:
+        """A versão mais recente entre os aparelhos ("" quando não há nenhuma).
+
+        É o que permite à web dizer "existe cliente novo" sem adivinhar: o
+        desktop envia ``X-Client-Version`` em toda chamada.
+        """
+        with self.session_factory() as session:
+            values = session.scalars(
+                select(Device.client_version).where(
+                    Device.client_version != "",
+                    Device.archived_at.is_(None),
+                )
+            ).all()
+        best = ""
+        for value in values:
+            if not best or version_tuple(value) > version_tuple(best):
+                best = value
+        return best
 
     # -- manutenção --------------------------------------------------------
 
