@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 
@@ -127,12 +128,31 @@ def _self_test(api: ApiClient) -> int:
 def _teardown(daemon: Daemon, server: ControlServer, helpers: list, api: ApiClient) -> None:
     daemon.shutdown()
     server.stop()
-    for process in helpers:
+    for _, process in helpers:
         if process.poll() is None:
             process.terminate()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(timeout=3)
     api.close()
+
+
+HELPER_CHECK_S = 5.0
+
+
+def _supervise_helpers(daemon: Daemon, helpers: list) -> None:
+    """Reinicia a bandeja e o indicador se eles saírem sozinhos.
+
+    O processo pode morrer por um erro no GTK ou por um ``kill``; sem isto o
+    ícone some até o cliente ser reiniciado, e o usuário não tem como saber.
+    """
+
+    while not daemon.done.wait(HELPER_CHECK_S):
+        for index, (spawn, process) in enumerate(list(helpers)):
+            if process.poll() is None:
+                continue
+            replacement = spawn()
+            if replacement is not None:
+                helpers[index] = (spawn, replacement)
 
 
 def _install_stop_handlers(daemon: Daemon) -> None:
@@ -165,20 +185,26 @@ def run_daemon(
     socket_path = control_socket_path()
     server = ControlServer(socket_path, daemon.control_command)
     server.start()
-    helpers = []
+    spawners = []
     if with_tray:
-        tray_process = start_tray(socket_path)
-        if tray_process is not None:
-            helpers.append(tray_process)
+        spawners.append(("tray", lambda: start_tray(socket_path)))
     if prefs.shows_indicator:
-        indicator_process = start_indicator(
-            socket_path,
-            speed=prefs.speed,
-            sensitivity=prefs.sensitivity,
-            shape=prefs.shape,
+        spawners.append(
+            (
+                "indicator",
+                lambda: start_indicator(
+                    socket_path,
+                    speed=prefs.speed,
+                    sensitivity=prefs.sensitivity,
+                    shape=prefs.shape,
+                ),
+            )
         )
-        if indicator_process is not None:
-            helpers.append(indicator_process)
+    helpers = []
+    for _, spawn in spawners:
+        process = spawn()
+        if process is not None:
+            helpers.append((spawn, process))
     try:
         daemon.start_listener()
     except RuntimeError as exc:
@@ -194,6 +220,13 @@ def run_daemon(
         flush=True,
     )
     _install_stop_handlers(daemon)
+    if helpers:
+        threading.Thread(
+            target=_supervise_helpers,
+            args=(daemon, helpers),
+            name="vb-typer-helpers",
+            daemon=True,
+        ).start()
     try:
         daemon.wait()
     except KeyboardInterrupt:
