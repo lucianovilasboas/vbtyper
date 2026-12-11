@@ -32,6 +32,10 @@ CSV_HEADER = [
     "model",
     "language",
     "cost_usd",
+    "text_cost_usd",
+    "total_cost_usd",
+    "prompt_tokens",
+    "completion_tokens",
     "transcribe_ms",
     "insert_ms",
     "inserted",
@@ -92,10 +96,13 @@ def export_csv(
     rows: list[Transcription] = container.history.all(
         **_filters(date_from, date_to, model, inserted, search)
     )
+    totals = container.history.version_totals([row.id for row in rows])
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(CSV_HEADER)
     for row in rows:
+        audio_cost = cost_usd(row.model, row.duration_s)
+        text_cost, prompt_tokens, completion_tokens = totals.get(row.id, (0.0, 0, 0))
         writer.writerow(
             [
                 row.id,
@@ -106,7 +113,11 @@ def export_csv(
                 row.audio_bytes,
                 row.model,
                 row.language,
-                f"{cost_usd(row.model, row.duration_s):.6f}",
+                f"{audio_cost:.6f}",
+                f"{text_cost:.6f}",
+                f"{audio_cost + text_cost:.6f}",
+                prompt_tokens,
+                completion_tokens,
                 row.transcribe_ms,
                 row.insert_ms,
                 1 if row.inserted else 0,

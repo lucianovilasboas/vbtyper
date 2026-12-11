@@ -105,6 +105,67 @@ async def test_cost_per_entry_uses_the_model_rate(client, auth, container):
     assert listing.json()["items"][0]["cost_usd"] == body["cost_usd"]
 
 
+async def test_listing_adds_the_text_cost_to_the_dictation(client, auth, container):
+    """A linha do histórico mostra o custo real: áudio + ajuste de texto."""
+    from vb_typer.db.models import TranscriptionVersion
+
+    ids = _seed(container, 1)  # 10 s com gpt-4o-mini-transcribe
+    with container.session_factory() as session:
+        session.add(
+            TranscriptionVersion(
+                transcription_id=ids[0],
+                profile="revisado",
+                text="ditado ajustado",
+                model="gpt-4o-mini",
+                prompt_tokens=1200,
+                completion_tokens=300,
+                cost_usd=0.0002,
+                created_at=local_stamp(),
+            )
+        )
+        session.commit()
+
+    item = (await client.get("/api/v1/transcriptions", headers=auth)).json()["items"][0]
+
+    assert item["cost_usd"] == round(10 / 60 * 0.003, 6)
+    assert item["text_cost_usd"] == 0.0002
+    assert item["total_cost_usd"] == round(item["cost_usd"] + 0.0002, 6)
+    assert item["prompt_tokens"] == 1200
+    assert item["completion_tokens"] == 300
+
+
+async def test_csv_carries_text_cost_and_tokens(client, auth, container):
+    from vb_typer.db.models import TranscriptionVersion
+
+    ids = _seed(container, 1)
+    with container.session_factory() as session:
+        session.add(
+            TranscriptionVersion(
+                transcription_id=ids[0],
+                profile="revisado",
+                text="x",
+                model="gpt-4o-mini",
+                prompt_tokens=10,
+                completion_tokens=5,
+                cost_usd=0.0001,
+                created_at=local_stamp(),
+            )
+        )
+        session.commit()
+
+    text = (await client.get("/api/v1/transcriptions/export.csv", headers=auth)).content.decode(
+        "utf-8-sig"
+    )
+    header = text.splitlines()[0].split(";")
+    assert "text_cost_usd" in header
+    assert "total_cost_usd" in header
+    assert "prompt_tokens" in header
+    assert "completion_tokens" in header
+    row = text.splitlines()[1].split(";")
+    assert row[header.index("prompt_tokens")] == "10"
+    assert row[header.index("text_cost_usd")] == "0.000100"
+
+
 async def test_cost_per_entry_survives_an_unknown_model(client, auth, container):
     """Modelo fora da tabela cai na tarifa padrão, sem quebrar a listagem."""
     row = container.history.record(

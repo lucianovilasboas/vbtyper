@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from vb_typer.db.models import Transcription
+from vb_typer.db.models import Transcription, TranscriptionVersion
 
 
 @dataclass(frozen=True)
@@ -37,15 +37,43 @@ def _apply(stmt, filters: TranscriptionFilter):
 
 
 class TranscriptionRepository:
+    def version_totals(self, session: Session, ids: list[int]) -> dict[int, tuple[float, int, int]]:
+        """Custo e tokens das versões por transcrição — uma consulta por página."""
+        if not ids:
+            return {}
+        rows = session.execute(
+            select(
+                TranscriptionVersion.transcription_id,
+                func.coalesce(func.sum(TranscriptionVersion.cost_usd), 0.0),
+                func.coalesce(func.sum(TranscriptionVersion.prompt_tokens), 0),
+                func.coalesce(func.sum(TranscriptionVersion.completion_tokens), 0),
+            )
+            .where(TranscriptionVersion.transcription_id.in_(ids))
+            .group_by(TranscriptionVersion.transcription_id)
+        ).all()
+        return {
+            int(transcription_id): (float(cost), int(prompt), int(completion))
+            for transcription_id, cost, prompt, completion in rows
+        }
+
     def list(
         self, session: Session, filters: TranscriptionFilter, limit: int, offset: int
     ) -> tuple[list[Transcription], int]:
         base = _apply(select(Transcription), filters)
         total = session.scalar(_apply(select(func.count(Transcription.id)), filters)) or 0
-        items = session.scalars(
-            base.order_by(Transcription.id.desc()).limit(limit).offset(offset)
-        ).all()
-        return list(items), int(total)
+        items = list(
+            session.scalars(
+                base.order_by(Transcription.id.desc()).limit(limit).offset(offset)
+            ).all()
+        )
+        # O custo do ajuste não mora na transcrição; a lista o traz junto sem N+1.
+        totals = self.version_totals(session, [item.id for item in items])
+        for item in items:
+            cost, prompt, completion = totals.get(item.id, (0.0, 0, 0))
+            item.text_cost_usd = cost
+            item.prompt_tokens = prompt
+            item.completion_tokens = completion
+        return items, int(total)
 
     def all(self, session: Session, filters: TranscriptionFilter) -> list[Transcription]:
         stmt = _apply(select(Transcription), filters).order_by(Transcription.id.asc())
