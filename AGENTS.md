@@ -251,6 +251,23 @@ Antes de encerrar qualquer tarefa: `ruff check`, `ruff format --check` e
     A lista de aparelhos **não** entra na `version` de `/settings`, ou o desktop
     passaria a rebuscar tudo a cada poll.
 
+31. A atualização do cliente vem de um **manifesto publicado pela release**
+    (`dist/latest.json`: versão, data, notas, e por plataforma nome/url/sha256 de
+    cada artefato). Quem fala com o GitHub é **só o backend** (`release_*` em
+    `core/config.py`, cache de 15 min, fallback para a API do GitHub quando a
+    release é anterior ao manifesto) — o cliente e a web consultam a API, que já
+    tem token. Os links `/api/v1/releases/download/{appimage,deb,sha256sums}` são
+    estáveis (redirecionam para a versão atual). No cliente desktop: a checagem
+    é ao iniciar e a cada 6 h; a versão publicada aparece em `state_snapshot` e
+    vira o item **Atualizar para X…** da bandeja. A troca do AppImage é por
+    **rename** (arquivo em execução não aceita sobrescrita — `ETXTBSY`), exige
+    **sha256 conferido** e guarda `.bak`; sem checksum publicado a atualização é
+    recusada. Rodando fora de AppImage (repositório ou `.deb`), o cliente não
+    substitui arquivo alheio: orienta o caminho certo. O `.deb` é baixado e
+    aberto no instalador do sistema (nunca sudo automático). A faixa da web
+    compara a versão publicada com `server_version` e com a maior
+    `Client-Version` vista nos aparelhos — sem dado, sem aviso.
+
 ## Testes
 
 - Use o cliente ASGI (`httpx.ASGITransport` + `LifespanManager`), nunca o

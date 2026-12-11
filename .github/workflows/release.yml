@@ -67,6 +67,16 @@ jobs:
           sha256sum ./*.AppImage ./*.deb > sha256sums.txt
           ls -lh
 
+      - name: Manifesto de atualização
+        # O cliente lê este arquivo (via API) para saber a versão e o checksum
+        # de cada artefato — sem adivinhar nome de arquivo.
+        run: |
+          python3 scripts/build-manifest.py \
+            --version "$(cat VERSION)" \
+            --tag "v$(cat VERSION)" \
+            --repo "${{ github.repository }}"
+          cat dist/latest.json
+
       - name: Guardar artefatos (build manual)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
@@ -76,6 +86,7 @@ jobs:
             dist/*.AppImage
             dist/*.deb
             dist/sha256sums.txt
+            dist/latest.json
           if-no-files-found: error
 
       - name: Publicar a release
@@ -104,4 +115,5 @@ jobs:
             dist/*.AppImage
             dist/*.deb
             dist/sha256sums.txt
+            dist/latest.json
           fail_on_unmatched_files: true
