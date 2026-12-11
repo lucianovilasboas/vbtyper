@@ -23,6 +23,7 @@ from vb_typer.services.continuity import ContinuityService
 from vb_typer.services.devices import DeviceService
 from vb_typer.services.history import HistoryService
 from vb_typer.services.profiles import ProfileService
+from vb_typer.services.releases import ReleaseService
 from vb_typer.services.renditions import RenditionService
 from vb_typer.services.settings import SettingsService
 from vb_typer.services.stats import StatsService
@@ -47,6 +48,7 @@ class Container:
     renditions: RenditionService
     transcription: TranscriptionService
     devices: DeviceService
+    releases: ReleaseService
 
     @property
     def version(self) -> str:
@@ -84,6 +86,7 @@ def build_container(settings: AppSettings, paths: AppPaths) -> Container:
             session_factory, settings, audio_store, secrets, profiles
         ),
         devices=DeviceService(session_factory),
+        releases=ReleaseService(settings),
     )
 
 

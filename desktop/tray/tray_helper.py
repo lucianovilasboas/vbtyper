@@ -208,6 +208,16 @@ class Tray:
         configure_item.show()
         self.menu.append(configure_item)
 
+        # --- acrescentado no 2.0: atualização do cliente (invariante 31) ---
+        # Sempre visível: sem versão nova, checa na hora; com versão nova, baixa,
+        # confere o checksum e reinicia. O rótulo é trocado pelo `refresh`.
+        self.shown_update = ""
+        self.update_item = self.Gtk.MenuItem(label="Verificar atualizações…")
+        self.update_item.connect("activate", self._on_update)
+        self.update_item.show()
+        self.menu.append(self.update_item)
+        # ------------------------------------------------------------------
+
         quit_item = self.Gtk.MenuItem(label="Sair")
         quit_item.connect("activate", lambda *_: self.send("quit"))
         quit_item.show()
@@ -219,6 +229,9 @@ class Tray:
         self.indicator.set_menu(self.menu)
         self.indicator.set_secondary_activate_target(self.open_item)
         self.GLib.timeout_add(POLL_MS, self.refresh)
+
+    def _on_update(self, *_) -> None:
+        self.send("update" if self.shown_update else "check_update")
 
     def icon_path(self, name: str) -> str:
         candidate = self.assets / f"{name}.png"
@@ -252,6 +265,14 @@ class Tray:
             # App encerrou: a bandeja não faz sentido sozinha.
             self.Gtk.main_quit()
             return False
+        update_version = str((state.get("update") or {}).get("version") or "")
+        if update_version != self.shown_update:
+            self.shown_update = update_version
+            self.update_item.set_label(
+                f"Atualizar para {update_version}…"
+                if update_version
+                else "Verificar atualizações…"
+            )
         dictating = bool(state.get("dictating"))
         recording = bool(state.get("recording"))
         processing = str(state.get("state")) == "processing"

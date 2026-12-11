@@ -128,3 +128,20 @@ async def test_real_brand_intro_shell_is_served(web_settings):
             worker = await client.get("/sw.js")
             assert '"vb-typer-v2-brand-intro"' in worker.text
             assert "/static/brand-intro.js" in worker.text
+
+
+async def test_shell_ships_the_update_and_devices_sections(web_settings):
+    """A faixa de atualização e a aba de aparelhos fazem parte do HTML servido."""
+    root = Path(__file__).resolve().parents[2] / "web"
+    application = create_app(web_settings.model_copy(update={"web_dir": root}))
+    async with LifespanManager(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            html = (await client.get("/")).text
+
+    assert 'id="update-banner"' in html
+    assert 'id="update-dismiss"' in html
+    assert 'id="about-update"' in html
+    assert "/api/v1/releases/download/appimage" in html
+    assert "/api/v1/releases/download/deb" in html
+    assert 'data-section="s-devices"' in html

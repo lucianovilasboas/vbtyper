@@ -156,6 +156,29 @@ class ApiClient:
     def settings(self) -> dict:
         return self._request("GET", "/api/v1/settings").json()
 
+    def latest_release(self) -> dict:
+        """Versão publicada do cliente (o backend consulta e cacheia)."""
+        return self._request("GET", "/api/v1/releases/latest").json()
+
+    def download_asset(self, path: str, target: Path) -> None:
+        """Baixa um artefato da release (o backend redireciona para o arquivo)."""
+        url = f"{self.base_url}{path}"
+        try:
+            with self._client.stream(
+                "GET",
+                url,
+                headers=self._headers(),
+                follow_redirects=True,
+                timeout=180.0,
+            ) as response:
+                if response.status_code >= 400:
+                    raise ApiError(f"A API respondeu HTTP {response.status_code} ao baixar.")
+                with target.open("wb") as handle:
+                    for chunk in response.iter_bytes(256 * 1024):
+                        handle.write(chunk)
+        except httpx.HTTPError as exc:
+            raise ApiError(f"Não foi possível baixar o arquivo: {exc}") from exc
+
     def create_job(
         self,
         data: bytes,

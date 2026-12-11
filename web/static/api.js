@@ -161,6 +161,8 @@ export const api = {
 
   stats: (params = {}) => request(`/stats${query(params)}`),
 
+  latestRelease: () => request("/releases/latest"),
+
   listDevices: () => request("/devices"),
   renameDevice: (id, name) =>
     request(`/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: { name } }),

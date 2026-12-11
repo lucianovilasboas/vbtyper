@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 import shutil
 import signal
 import subprocess
@@ -11,7 +12,7 @@ import sys
 import time
 from dataclasses import replace
 
-from vb_typer_desktop import __version__, connection, device, preferences
+from vb_typer_desktop import __version__, connection, device, preferences, updater
 from vb_typer_desktop.api import ApiClient, ApiError, load_token
 from vb_typer_desktop.control import ControlServer, control_socket_path, talk_to_running_instance
 from vb_typer_desktop.daemon import Daemon
@@ -199,6 +200,12 @@ def run_daemon(
         pass
     finally:
         _teardown(daemon, server, helpers, api)
+
+    # Atualização instalada pela bandeja: o arquivo já é o novo, basta executar.
+    if daemon.restart_requested:
+        target = updater.appimage_path()
+        if target is not None:
+            os.execv(str(target), [str(target), *sys.argv[1:]])
     return 0
 
 

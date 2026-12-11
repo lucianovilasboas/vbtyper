@@ -59,6 +59,7 @@ const state = {
   search: "",
   deviceFilter: "",
   devices: [],
+  release: null,
   period: { days: 7, granularity: "day" },
   metric: "words",
   series: [],
@@ -1202,6 +1203,104 @@ async function loadAbout() {
   }
 }
 
+// --- atualizações -----------------------------------------------------------
+
+const UPDATE_DISMISSED_KEY = "vbtyper.update-dismissed";
+
+function versionTuple(value) {
+  return String(value || "")
+    .replace(/^v/i, "")
+    .split(".")
+    .map((part) => Number.parseInt(part, 10) || 0);
+}
+
+function isNewer(candidate, current) {
+  if (!candidate || !current) return false;
+  const left = versionTuple(candidate);
+  const right = versionTuple(current);
+  const size = Math.max(left.length, right.length);
+  for (let index = 0; index < size; index += 1) {
+    const a = left[index] || 0;
+    const b = right[index] || 0;
+    if (a !== b) return a > b;
+  }
+  return false;
+}
+
+function formatReleaseDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("pt-BR");
+}
+
+async function loadRelease() {
+  try {
+    state.release = await api.latestRelease();
+  } catch {
+    state.release = null;
+  }
+  renderRelease();
+}
+
+function renderRelease() {
+  const data = state.release;
+  const latest = data?.latest || null;
+  const info = $("about-update");
+  const badge = $("update-badge");
+  const downloads = $("update-downloads");
+
+  if (!latest) {
+    info.textContent = data?.error || "sem informação de versão publicada";
+    badge.textContent = "—";
+    badge.dataset.state = "";
+    downloads.hidden = true;
+    renderUpdateBanner();
+    return;
+  }
+
+  const date = formatReleaseDate(latest.published_at);
+  const clientBehind = isNewer(latest.version, data.seen_client_version);
+  const serverBehind = isNewer(latest.version, data.server_version);
+  info.textContent = `Cliente mais recente: ${latest.version}${date ? ` (${date})` : ""}`;
+  badge.textContent = clientBehind || serverBehind ? "nova versão" : "em dia";
+  badge.dataset.state = clientBehind || serverBehind ? "warn" : "ok";
+  downloads.hidden = false;
+  if (latest.notes_url) {
+    $("dl-notes").href = latest.notes_url;
+    $("dl-notes").hidden = false;
+  } else {
+    $("dl-notes").hidden = true;
+  }
+  renderUpdateBanner();
+}
+
+function renderUpdateBanner() {
+  const banner = $("update-banner");
+  const data = state.release;
+  const latest = data?.latest || null;
+  if (!latest) {
+    banner.hidden = true;
+    return;
+  }
+
+  const clientBehind = isNewer(latest.version, data.seen_client_version);
+  const serverBehind = isNewer(latest.version, data.server_version);
+  const dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY) || "";
+  if ((!clientBehind && !serverBehind) || dismissed === latest.version) {
+    banner.hidden = true;
+    return;
+  }
+
+  $("update-title").textContent = clientBehind
+    ? `Cliente ${latest.version} disponível`
+    : `Versão ${latest.version} publicada`;
+  $("update-help").textContent = clientBehind
+    ? "Há um cliente novo para os seus aparelhos. Baixe em Configurações › Sobre; o desktop também se atualiza pela bandeja."
+    : `O servidor está em ${data.server_version}, mas a ${latest.version} já foi publicada.`;
+  banner.hidden = false;
+}
+
 // --- aparelhos --------------------------------------------------------------
 
 let devicesTimer = null;
@@ -2109,6 +2208,12 @@ function bindEvents() {
     updateCsvLinks();
     loadHistory(true).catch((error) => setStatus(error.message, "error"));
   });
+  $("update-open").addEventListener("click", () => selectView("settings"));
+  $("update-dismiss").addEventListener("click", () => {
+    const version = state.release?.latest?.version || "";
+    if (version) localStorage.setItem(UPDATE_DISMISSED_KEY, version);
+    renderUpdateBanner();
+  });
   $("devices-refresh").addEventListener("click", () => {
     loadDevices().catch((error) => setStatus(error.message, "error"));
   });
@@ -2214,6 +2319,7 @@ async function init() {
   selectView(localStorage.getItem(VIEW_KEY) || "dictate");
   startAutoRefresh();
   startSettingsWatch();
+  loadRelease().catch(() => {});
 
   if (!Recorder.supported) {
     $("record").disabled = true;

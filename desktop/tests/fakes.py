@@ -194,6 +194,7 @@ class FakeApi:
         self.cancelled: list[str] = []
         self.inserts: list[tuple[int, bool, int | None]] = []
         self.patched: list[dict] = []
+        self.release: dict | None = None
         self.on_poll = None
 
     def ready(self) -> dict:
@@ -233,6 +234,13 @@ class FakeApi:
 
     def settings_or_empty(self) -> dict:
         return self.settings()
+
+    def latest_release(self) -> dict:
+        # Sem release publicada por padrão: o aviso de atualização fica quieto.
+        return {"latest": self.release}
+
+    def download_asset(self, path: str, target) -> None:
+        raise NotImplementedError("os testes de atualização usam um dublê próprio")
 
     def list_profiles(self) -> list[dict]:
         self.profile_reads += 1

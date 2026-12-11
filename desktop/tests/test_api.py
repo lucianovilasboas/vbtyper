@@ -247,3 +247,28 @@ def test_parse_job_defaults_to_text():
     job = api.parse_job({"id": "job-1", "status": "queued"})
     assert job.delivery == "text"
     assert job.tools == ()
+
+
+@respx.mock
+def test_latest_release_is_read_from_the_api():
+    route = respx.get(f"{BASE}/api/v1/releases/latest").mock(
+        return_value=httpx.Response(200, json={"server_version": "0.22.0", "latest": None})
+    )
+    payload = api.ApiClient(token="t").latest_release()
+    assert payload["server_version"] == "0.22.0"
+    assert route.calls[0].request.headers["authorization"] == "Bearer t"
+
+
+@respx.mock
+def test_download_asset_follows_the_redirect_to_the_file(tmp_path):
+    respx.get(f"{BASE}/api/v1/releases/download/appimage").mock(
+        return_value=httpx.Response(307, headers={"Location": "https://cdn.test/app.AppImage"})
+    )
+    respx.get("https://cdn.test/app.AppImage").mock(
+        return_value=httpx.Response(200, content=b"binario novo")
+    )
+    target = tmp_path / "app.AppImage"
+
+    api.ApiClient(token="t").download_asset("/api/v1/releases/download/appimage", target)
+
+    assert target.read_bytes() == b"binario novo"

@@ -112,6 +112,14 @@ class AppSettings(BaseSettings):
     # Worker de jobs.
     worker_concurrency: int = Field(default=2, ge=1, le=16)
 
+    # Atualizações: o manifesto da release mais recente (GitHub Releases). O
+    # backend é o único que fala com o GitHub; os clientes perguntam a ele.
+    release_enabled: bool = True
+    release_repo: str = "lucianovilasboas/vbtyper"
+    release_manifest_url: str = ""
+    release_cache_s: int = 900
+    release_timeout_s: float = 8.0
+
     @field_validator(
         "allowed_hosts",
         "cors_origins",

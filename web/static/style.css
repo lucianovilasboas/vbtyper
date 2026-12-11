@@ -398,6 +398,10 @@ select.key { padding: 3px 6px; color: var(--ink); }
   box-shadow: var(--shadow);
 }
 .install[hidden] { display: none; }
+/* Faixa de atualização: mesmo desenho do "Instalar", com o tom de aviso. */
+.install.update { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.install.update strong { color: var(--accent-deep); }
+.update-downloads { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .install-text { display: flex; flex-direction: column; gap: 2px; }
 .install-text strong { font-size: 0.95rem; }
 .install-text span { color: var(--muted); font-size: 0.85rem; }
