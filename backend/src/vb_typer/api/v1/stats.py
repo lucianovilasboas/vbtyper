@@ -19,7 +19,10 @@ router = APIRouter(prefix="/stats", tags=["estatísticas"])
 def get_stats(
     container: ContainerDep,
     granularity: Granularity = Granularity.DAY,
-    date_from: Annotated[str | None, Query(alias="from")] = None,
+    date_from: Annotated[
+        str | None,
+        Query(alias="from", description="Início; use 'all' para o histórico inteiro."),
+    ] = None,
     date_to: Annotated[str | None, Query(alias="to")] = None,
 ) -> StatsResponse:
     start, end = container.stats.bounds(date_from, date_to)
